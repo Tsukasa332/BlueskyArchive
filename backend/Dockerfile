@@ -1,4 +1,4 @@
-FROM docker.io/astral/uv:0.13.9 AS uv
+FROM docker.io/astral/uv:0.13.10 AS uv
 
 FROM python:3.12-slim-bookworm AS builder
 

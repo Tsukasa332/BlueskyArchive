@@ -1,4 +1,4 @@
-FROM docker.io/nginx/nginx-unprivileged:1.30.7-trixie
+FROM docker.io/nginx/nginx-unprivileged:1.30.8-trixie
 
 USER root
 # Fail the build if the Debian Brotli security update is unavailable.
