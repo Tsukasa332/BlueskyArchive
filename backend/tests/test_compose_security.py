@@ -83,7 +83,7 @@ def test_production_images_do_not_install_pytest():
         assert f"{service}/tests" in dockerignore
 
         dockerfile = (root / service / "Dockerfile").read_text(encoding="utf-8")
-        assert dockerfile.startswith("FROM docker.io/astral/uv:0.13.13 AS uv")
+        assert dockerfile.startswith("FROM docker.io/astral/uv:0.13.16 AS uv")
         assert "COPY pyproject.toml uv.lock ./" in dockerfile
         assert "uv sync --locked" in dockerfile
         assert f"--only-group {service}" in dockerfile
@@ -107,13 +107,13 @@ def test_nginx_runtime_images_include_brotli_security_update():
     for relative in ("frontend/Dockerfile", "nginx/Dockerfile"):
         dockerfile = (root / relative).read_text(encoding="utf-8")
         runtime_stage = dockerfile.rsplit("FROM docker.io/nginx/nginx-unprivileged:", 1)[1]
-        assert runtime_stage.startswith("1.30.8-trixie")
+        assert runtime_stage.startswith("1.30.9-trixie")
         assert "--only-upgrade libbrotli1" in runtime_stage
         assert "dpkg --compare-versions" in runtime_stage
         assert "1.1.0-2+deb13u1" in runtime_stage
         assert "USER 101" in runtime_stage
     assert (root / "frontend/Dockerfile").read_text(encoding="utf-8").startswith(
-        "FROM node:22.23.5-bookworm-slim AS build"
+        "FROM node:22.24.0-bookworm-slim AS build"
     )
 
 

@@ -1,4 +1,4 @@
-FROM node:22.23.5-bookworm-slim AS build
+FROM node:22.24.0-bookworm-slim AS build
 
 WORKDIR /app
 RUN npm install --global pnpm@11.28.10
@@ -7,7 +7,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm run build
 
-FROM docker.io/nginx/nginx-unprivileged:1.30.8-trixie
+FROM docker.io/nginx/nginx-unprivileged:1.30.9-trixie
 USER root
 # Fail the build if the Debian Brotli security update is unavailable.
 RUN apt-get update \
