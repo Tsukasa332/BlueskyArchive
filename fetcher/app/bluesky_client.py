@@ -28,7 +28,11 @@ class BlueskyClient:
         self._create_session()
 
     def _create_session(self) -> None:
-        data = self._request("POST", "/xrpc/com.atproto.server.createSession", json={"identifier": self.identifier, "password": self.app_password}, auth=False)
+        data = self._request(
+            "POST", "/xrpc/com.atproto.server.createSession",
+            json={"identifier": self.identifier, "password": self.app_password},
+            auth=False, follow_redirects=False,
+        )
         self.access_jwt = data["accessJwt"]
         self.did = data["did"]
         logger.info("logged in as %s", self.did)
@@ -104,7 +108,7 @@ class BlueskyClient:
                 time.sleep(sleep)
                 continue
             if response.is_error:
-                logger.warning("Bluesky API error status=%s body=%s", response.status_code, response.text[:500])
+                logger.warning("Bluesky API error status=%s", response.status_code)
             response.raise_for_status()
             return response
         if last_error:
@@ -149,8 +153,7 @@ class BlueskyClient:
                 time.sleep(sleep)
                 continue
             if response.is_error:
-                response.read()
-                logger.warning("Bluesky API error status=%s body=%s", response.status_code, response.text[:500])
+                logger.warning("Bluesky API error status=%s", response.status_code)
                 try:
                     response.raise_for_status()
                 finally:

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from archive.bluesky_embed import direct_image_items, direct_media_embed, direct_video_items, embedded_record, quote_uri, video_embed
 from app.bluesky_client import BlueskyClient
 from app.media_downloader import MediaCapacityError, MediaDownloader, blob_cid, blob_cid_from_url
+from app.pagination import follow_page, record_page
 from app.repository import ArchiveRepository, parse_dt, subject_view_complete
 
 logger = logging.getLogger(__name__)
@@ -73,16 +74,15 @@ class SyncService:
         if state.last_success_at and now - state.last_success_at < timedelta(hours=1):
             return
         dids: list[str] = []
+        seen: set[str] = set()
         cursor: str | None = None
         try:
             while True:
                 data = self.client.get_follows(self.client.did, cursor=cursor, limit=100)
-                for actor in data.get("follows", []):
-                    did = actor.get("did")
-                    if did:
-                        dids.append(did)
-                        self.repo.upsert_actor(actor)
-                cursor = data.get("cursor")
+                actors, cursor = follow_page(data, seen)
+                for actor in actors:
+                    dids.append(actor["did"])
+                    self.repo.upsert_actor(actor)
                 if not cursor:
                     break
             self.repo.save_following_dids(dids)
@@ -91,6 +91,8 @@ class SyncService:
         except Exception:
             logger.warning("failed to sync following list", exc_info=True)
             self.session.rollback()
+            self.repo.mark_state_error("following")
+            self.session.commit()
 
     def _sync_posts(self) -> tuple[int, int, int, int]:
         state = self.repo.get_state("posts")
@@ -104,6 +106,7 @@ class SyncService:
             state.cursor = None
             self.session.commit()
         cursor = state.cursor
+        seen = {cursor} if cursor else set()
         boundary_rkey = metadata.get("boundary_rkey")
         newest_rkey = metadata.get("run_newest_rkey") or boundary_rkey
         scan_started_at = parse_dt(metadata.get("scan_started_at")) or now
@@ -112,7 +115,7 @@ class SyncService:
         newest_created_at: datetime | None = state.last_seen_indexed_at
         while True:
             page = self.client.list_records(POST_COLLECTION, cursor=cursor, limit=self.page_limit)
-            records = page.get("records", [])
+            records, cursor = record_page(page, self.client.did, POST_COLLECTION, seen)
             stop_after_page = False
             candidates: list[dict[str, Any]] = []
             for item in records:
@@ -135,11 +138,7 @@ class SyncService:
                 fetched += 1
                 inserted += int(was_inserted)
                 updated += int(not was_inserted)
-            cursor = page.get("cursor")
-            metadata["run_newest_rkey"] = newest_rkey
-            self.repo.checkpoint_state("posts", cursor, metadata)
-            self.session.commit()
-            if stop_after_page or not cursor or not records:
+            if stop_after_page or not cursor:
                 if stop_after_page:
                     self._log_boundary_stop("posts", records, boundary_rkey, newest_rkey, full_scan)
                     if not full_scan and self.client.did and self._boundary_record_missing(records, boundary_rkey):
@@ -154,6 +153,9 @@ class SyncService:
                 self._finish_scan("posts", metadata, newest_rkey, newest_created_at, full_scan, now)
                 self.session.commit()
                 break
+            metadata["run_newest_rkey"] = newest_rkey
+            self.repo.checkpoint_state("posts", cursor, dict(metadata))
+            self.session.commit()
         return fetched, inserted, updated, deleted
 
     def _sync_reposts(self) -> tuple[int, int, int, int]:
@@ -169,6 +171,7 @@ class SyncService:
             state.cursor = None
             self.session.commit()
         cursor = state.cursor
+        seen = {cursor} if cursor else set()
         boundary_rkey = metadata.get("boundary_rkey")
         newest_rkey = metadata.get("run_newest_rkey") or boundary_rkey
         scan_started_at = parse_dt(metadata.get("scan_started_at")) or now
@@ -178,7 +181,7 @@ class SyncService:
         newest_created_at: datetime | None = state.last_seen_indexed_at
         while True:
             page = self.client.list_records(REPOST_COLLECTION, cursor=cursor, limit=self.page_limit)
-            records = page.get("records", [])
+            records, cursor = record_page(page, self.client.did, REPOST_COLLECTION, seen)
             stop_after_page = False
             candidates: list[dict[str, Any]] = []
             for item in records:
@@ -211,11 +214,7 @@ class SyncService:
                 fetched += 1
                 inserted += int(was_inserted)
                 updated += int(not was_inserted)
-            cursor = page.get("cursor")
-            metadata["run_newest_rkey"] = newest_rkey
-            self.repo.checkpoint_state("reposts", cursor, metadata)
-            self.session.commit()
-            if stop_after_page or not cursor or not records:
+            if stop_after_page or not cursor:
                 if stop_after_page:
                     self._log_boundary_stop("reposts", records, boundary_rkey, newest_rkey, full_scan)
                     if not full_scan and self.client.did and self._boundary_record_missing(records, boundary_rkey):
@@ -230,6 +229,9 @@ class SyncService:
                 self._finish_scan("reposts", metadata, newest_rkey, newest_created_at, full_scan, now)
                 self.session.commit()
                 break
+            metadata["run_newest_rkey"] = newest_rkey
+            self.repo.checkpoint_state("reposts", cursor, dict(metadata))
+            self.session.commit()
         return fetched, inserted, updated, deleted
 
     def repair_repost_subjects(

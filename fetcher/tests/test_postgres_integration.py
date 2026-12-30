@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from archive.db.base import Base
 from archive.db.models import Actor, Post, Repost
-from app.repository import ArchiveRepository
+from app.repository import ARCHIVE_SCHEMA_VERSION, ArchiveRepository
 from app.sync import POST_COLLECTION, SyncService
 
 
@@ -26,7 +26,8 @@ def postgres_session():
         connection.execute(text(f'CREATE SCHEMA "{schema}"'))
         connection.execute(text(f'SET LOCAL search_path TO "{schema}"'))
         Base.metadata.create_all(connection)
-        session = Session(connection)
+        # A sync rollback must not discard the outer transaction and its test schema.
+        session = Session(connection, autoflush=False, expire_on_commit=False, join_transaction_mode="create_savepoint")
         try:
             yield session
         finally:
@@ -83,3 +84,110 @@ def test_post_and_repost_deletion_reconciliation_uses_database_state(postgres_se
 
     assert repo.mark_posts_not_seen_since(author_did=actor.did, scan_started_at=scan_started) == 1
     assert repo.mark_reposts_not_seen_since(actor_did=actor.did, scan_started_at=scan_started) == 1
+
+
+@pytest.mark.parametrize("source,model", [("posts", Post), ("reposts", Repost)])
+def test_incomplete_full_scan_preserves_records_and_resumes(postgres_session, source, model):
+    owner = "did:plc:owner"
+    postgres_session.add(Actor(did=owner, raw_json={}))
+    postgres_session.flush()
+    old = datetime.now(timezone.utc) - timedelta(days=1)
+    common = dict(raw_record_json={}, raw_view_json={}, repo_seen_at=old, deleted=False)
+    if model is Post:
+        item = Post(uri=f"at://{owner}/app.bsky.feed.post/old", author_did=owner, text="old", **common)
+    else:
+        item = Repost(uri=f"at://{owner}/app.bsky.feed.repost/old", actor_did=owner,
+                      subject_uri="at://did:plc:other/app.bsky.feed.post/subject", **common)
+    postgres_session.add(item)
+    postgres_session.commit()
+
+    class Client:
+        did = owner
+        pages = iter([{"records": [], "cursor": "next"}, {}, {"records": []}])
+        cursors = []
+
+        def list_records(self, collection, *, cursor, limit):
+            self.cursors.append(cursor)
+            return next(self.pages)
+
+    service = SyncService(postgres_session, Client(), object())
+    scan = service._sync_posts if model is Post else service._sync_reposts
+    with pytest.raises(ValueError, match="records"):
+        scan()
+    postgres_session.rollback()
+    state = service.repo.get_state(source)
+    assert not item.deleted
+    assert state.cursor == "next"
+    assert state.last_success_at is None
+    assert scan()[3] == 1
+    assert Client.cursors == [None, "next", "next"]
+    assert item.deleted
+    assert state.cursor is None
+    assert state.last_success_at is not None
+
+
+@pytest.mark.parametrize("source", ["posts", "reposts"])
+def test_missing_records_cannot_delete_or_finish_scan(postgres_session, source):
+    class Client:
+        did = "did:plc:owner"
+
+        def list_records(self, collection, **kwargs):
+            return {}
+
+    service = SyncService(postgres_session, Client(), object())
+    scan = service._sync_posts if source == "posts" else service._sync_reposts
+    with pytest.raises(ValueError, match="records"):
+        scan()
+    assert service.repo.get_state(source).last_success_at is None
+
+
+@pytest.mark.parametrize("bad_page", [{}, {"follows": [{}]}, {"follows": [], "cursor": "again"}])
+def test_incomplete_follow_scan_keeps_previous_list(postgres_session, bad_page):
+    class Client:
+        did = "did:plc:owner"
+
+        def get_follows(self, actor, *, cursor, limit):
+            return {"follows": [], "cursor": "again"} if cursor is None else bad_page
+
+    service = SyncService(postgres_session, Client(), object())
+    service.repo.save_following_dids(["did:plc:friend"])
+    state = service.repo.get_state("following")
+    old = state.last_success_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    postgres_session.commit()
+    service._sync_following()
+    assert state.last_success_at == old
+    assert state.last_error_at > old
+    assert state.metadata_json["following_dids"] == ["did:plc:friend"]
+
+
+@pytest.mark.parametrize("source,model", [("posts", Post), ("reposts", Repost)])
+def test_full_scan_keeps_unchanged_final_page(postgres_session, source, model):
+    owner = "did:plc:owner"
+    postgres_session.add(Actor(did=owner, raw_json={}))
+    postgres_session.flush()
+    previous = datetime.now(timezone.utc) - timedelta(days=1)
+    common = dict(cid="same", repo_seen_at=previous, deleted=False, raw_record_json={},
+                  archive_schema_version=ARCHIVE_SCHEMA_VERSION)
+    if model is Post:
+        item = Post(uri=f"at://{owner}/app.bsky.feed.post/live", author_did=owner,
+                    text="live", raw_view_json={}, **common)
+    else:
+        view = {"author": {"did": "did:plc:other"}, "record": {"text": "live"}}
+        item = Repost(uri=f"at://{owner}/app.bsky.feed.repost/live", actor_did=owner,
+                      subject_uri="at://did:plc:other/app.bsky.feed.post/subject",
+                      raw_view_json={"subject_view": view}, **common)
+    postgres_session.add(item)
+    postgres_session.commit()
+
+    class Client:
+        did = owner
+
+        def list_records(self, collection, **kwargs):
+            return {"records": [{"uri": item.uri, "cid": "same", "value": {}}]}
+
+    service = SyncService(postgres_session, Client(), object())
+    scan = service._sync_posts if model is Post else service._sync_reposts
+    assert scan() == (0, 0, 0, 0)
+    postgres_session.refresh(item)
+    assert item.repo_seen_at > previous
+    assert not item.deleted

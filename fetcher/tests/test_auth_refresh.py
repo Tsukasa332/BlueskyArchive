@@ -106,3 +106,23 @@ def test_stream_blob_does_not_reauthenticate_more_than_once():
         assert calls == 3
     finally:
         client.close()
+
+
+@pytest.mark.parametrize("status", [307, 308])
+def test_login_does_not_replay_credentials_on_redirect(status):
+    requests = []
+
+    def handler(request):
+        requests.append(request.url.path)
+        return httpx.Response(status, headers={"Location": "/unexpected"})
+
+    client = BlueskyClient("alice.test", "fixture")
+    client.client.close()
+    client.client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    try:
+        with pytest.raises(httpx.HTTPStatusError):
+            client.login()
+        assert requests == ["/xrpc/com.atproto.server.createSession"]
+        assert client.access_jwt is None
+    finally:
+        client.close()

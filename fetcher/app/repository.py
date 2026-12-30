@@ -326,6 +326,8 @@ class ArchiveRepository:
         return 1
 
     def mark_posts_not_seen_since(self, *, author_did: str, scan_started_at: datetime) -> int:
+        # Production disables autoflush. Include the final page in this transaction's scan.
+        self.session.flush()
         posts = self.session.scalars(
             select(Post).where(
                 Post.author_did == author_did,
@@ -338,6 +340,8 @@ class ArchiveRepository:
         return len(posts)
 
     def mark_reposts_not_seen_since(self, *, actor_did: str, scan_started_at: datetime) -> int:
+        # Production disables autoflush. Include the final page in this transaction's scan.
+        self.session.flush()
         reposts = self.session.scalars(
             select(Repost).where(
                 Repost.actor_did == actor_did,

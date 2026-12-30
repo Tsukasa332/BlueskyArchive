@@ -4,6 +4,7 @@ import logging
 from archive.db.session import make_session_factory
 from app.bluesky_client import BlueskyClient
 from app.config import settings
+from app.pagination import record_page
 from app.repository import ArchiveRepository
 from app.sync import POST_COLLECTION
 
@@ -21,15 +22,13 @@ def reconcile_posts() -> None:
 
         existing_uris: set[str] = set()
         cursor: str | None = None
+        seen: set[str] = set()
         pages = 0
         while True:
             page = client.list_records(POST_COLLECTION, cursor=cursor, limit=settings.fetch_page_limit)
             pages += 1
-            for record in page.get("records", []):
-                uri = record.get("uri")
-                if uri:
-                    existing_uris.add(uri)
-            cursor = page.get("cursor")
+            records, cursor = record_page(page, client.did, POST_COLLECTION, seen)
+            existing_uris.update(record["uri"] for record in records)
             if not cursor:
                 break
 
