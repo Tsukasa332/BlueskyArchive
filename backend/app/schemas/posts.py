@@ -74,6 +74,13 @@ class HashtagFacetOut(BaseModel):
     end_byte: int | None = None
 
 
+class PreviousPostVersionOut(BaseModel):
+    id: int
+    text: str
+    hashtags: list[HashtagFacetOut]
+    image_alts: list[str]
+
+
 class PostOut(BaseModel):
     id: int
     uri: str
@@ -94,6 +101,7 @@ class PostOut(BaseModel):
     hashtags: list[HashtagFacetOut] = Field(default_factory=list)
     labels: list[str] = Field(default_factory=list)
     embedded_records: list[EmbeddedRecordOut] = Field(default_factory=list)
+    previous_versions: list[PreviousPostVersionOut] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 

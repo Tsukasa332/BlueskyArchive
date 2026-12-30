@@ -259,6 +259,7 @@ function App() {
         limit: LATEST_PAGE_SIZE,
         offset: (pageNumber - 1) * LATEST_PAGE_SIZE,
         includeDeleted,
+        includePreviousVersions: settingsRef.current.showPreviousVersions,
         order,
       }),
     ]);
@@ -284,7 +285,7 @@ function App() {
       await chooseDay(monthDays[0].date, updateUrl, includeDeleted, 1, order);
     } else {
       if (updateUrl) updateRoute({ kind: 'month', year, month, page: pageNumber });
-      const data = await getTimeline({ year, month, limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, order });
+      const data = await getTimeline({ year, month, limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, includePreviousVersions: settingsRef.current.showPreviousVersions, order });
       applyTimeline(data.items);
       setTotal(data.total);
     }
@@ -297,7 +298,7 @@ function App() {
     if (updateUrl) setQuery('');
     setSelected({ year, month, day });
     setPage(pageNumber);
-    const data = await getTimeline({ year, month, day, limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, order });
+    const data = await getTimeline({ year, month, day, limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, includePreviousVersions: settingsRef.current.showPreviousVersions, order });
     applyTimeline(data.items);
     setTotal(data.total);
   }
@@ -309,7 +310,7 @@ function App() {
     if (updateUrl) updateRoute({ kind: 'search', q: trimmed, page: pageNumber });
     setSelected({});
     setPage(pageNumber);
-    const data = await getPosts({ q: trimmed, limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, order });
+    const data = await getPosts({ q: trimmed, limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, includePreviousVersions: settingsRef.current.showPreviousVersions, order });
     setPosts(data.items);
     setReposts([]);
     setTotal(data.total);
@@ -323,7 +324,7 @@ function App() {
     setQuery(`#${normalized}`);
     setSelected({});
     setPage(pageNumber);
-    const data = await getTagTimeline(normalized, { limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, order });
+    const data = await getTagTimeline(normalized, { limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, includePreviousVersions: settingsRef.current.showPreviousVersions, order });
     applyTimeline(data.items);
     setTotal(data.total);
   }
@@ -336,7 +337,7 @@ function App() {
     setQuery('');
     setSelected({});
     setPage(pageNumber);
-    const data = await getReplyTimeline(normalized, { limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, order });
+    const data = await getReplyTimeline(normalized, { limit: PAGE_SIZE, offset: (pageNumber - 1) * PAGE_SIZE, includeDeleted, includePreviousVersions: settingsRef.current.showPreviousVersions, order });
     applyTimeline(data.items);
     setTotal(data.total);
   }
@@ -566,6 +567,7 @@ function App() {
                   <TimelineCard
                     key={item.kind === 'post' ? `post-${item.post.id}` : `repost-${item.repost.id}`}
                     item={item}
+                    showPreviousVersions={settings.showPreviousVersions}
                     showRecordIds={showRecordIds}
                     linkActorNames={settings.linkActorNames}
                     blurSensitiveMedia={settings.blurSensitiveMedia}

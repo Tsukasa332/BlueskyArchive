@@ -7,9 +7,9 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from archive.db.base import Base
-from archive.db.models import Actor, Post, Repost
+from archive.db.models import Actor, Post, PostVersion, Repost
 from app.repository import ARCHIVE_SCHEMA_VERSION, ArchiveRepository
-from app.sync import POST_COLLECTION, SyncService
+from app.sync import POST_COLLECTION, SyncService, post_edit_cutoff
 
 
 @pytest.fixture()
@@ -191,3 +191,72 @@ def test_full_scan_keeps_unchanged_final_page(postgres_session, source, model):
     postgres_session.refresh(item)
     assert item.repo_seen_at > previous
     assert not item.deleted
+
+
+def test_incremental_sync_archives_edit_below_existing_boundary(postgres_session):
+    now = datetime.now(timezone.utc)
+    recent = post_edit_cutoff(now + timedelta(minutes=4))
+    boundary = post_edit_cutoff(now + timedelta(minutes=5))
+    uri = f"at://did:plc:owner/{POST_COLLECTION}/{recent}"
+    boundary_uri = f"at://did:plc:owner/{POST_COLLECTION}/{boundary}"
+    repo = ArchiveRepository(postgres_session)
+    record = {"text": "before", "createdAt": (now - timedelta(minutes=1)).isoformat()}
+    post, _ = repo.upsert_post({"uri": uri, "cid": "before", "value": record})
+    repo.upsert_post({"uri": boundary_uri, "cid": "unchanged", "value": record})
+    state = repo.get_state("posts")
+    state.metadata_json = {
+        "newest_rkey": boundary,
+        "last_full_reconcile_at": now.isoformat(),
+        "last_post_scan_started_at": now.isoformat(),
+    }
+    postgres_session.commit()
+
+    class Client:
+        did = "did:plc:owner"
+
+        def list_records(self, collection, *, cursor, limit):
+            assert collection == POST_COLLECTION
+            if cursor is None:
+                return {"records": [{"uri": boundary_uri, "cid": "unchanged", "value": record}], "cursor": "next"}
+            assert cursor == "next"
+            return {"records": [{"uri": uri, "cid": "after", "value": {**record, "text": "after"}}]}
+
+        def get_posts(self, uris):
+            assert uris == [uri]
+            return {"posts": [{"uri": uri, "cid": "before", "record": record}]}
+
+    service = SyncService(postgres_session, Client(), object())
+    assert service._sync_posts() == (1, 0, 1, 0)
+    assert service._sync_posts() == (0, 0, 0, 0)
+    assert (post.cid, post.text) == ("after", "after")
+    version = postgres_session.scalars(select(PostVersion).where(PostVersion.post_id == post.id)).one()
+    assert (version.cid, version.text) == ("before", "before")
+
+
+def test_first_fetch_of_edited_post_saves_earlier_version(postgres_session):
+    uri = f"at://did:plc:owner/{POST_COLLECTION}/post123"
+    original = {"text": "before"}
+    edited = {"text": "after"}
+
+    class Client:
+        did = "did:plc:owner"
+
+        def list_records(self, collection, **kwargs):
+            return {"records": [{"uri": uri, "cid": "after", "value": edited}]}
+
+        def get_posts(self, uris):
+            return {"posts": [{"uri": uri, "cid": "after", "record": edited, "editedAt": "2026-12-17T23:00:00Z"}]}
+
+        def get_post_versions(self, requested_uri):
+            assert requested_uri == uri
+            return {"uri": uri, "versions": [
+                {"uri": uri, "cid": "after", "record": edited},
+                {"uri": uri, "cid": "before", "record": original},
+            ]}
+
+    service = SyncService(postgres_session, Client(), object())
+    assert service._sync_posts() == (1, 1, 0, 0)
+    post = postgres_session.scalars(select(Post)).one()
+    version = postgres_session.scalars(select(PostVersion)).one()
+    assert post.text == "after"
+    assert (version.post_id, version.cid, version.text) == (post.id, "before", "before")

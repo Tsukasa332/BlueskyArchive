@@ -87,6 +87,7 @@ def reply_timeline(
     include_deleted: bool = False,
     order: TimelineOrder = "desc",
     db: Session = Depends(get_db),
+    include_previous_versions: bool = False,
 ):
     target_did = reply_parent_did()
     stmt = (
@@ -104,7 +105,7 @@ def reply_timeline(
         count_stmt = count_stmt.where(Post.deleted.is_(False))
     ordering = timeline_ordering(Post.record_created_at, Post.indexed_at, order, Post.id)
     posts = list(db.scalars(stmt.order_by(*ordering).limit(limit).offset(offset)).all())
-    prime_post_context(db, posts)
+    prime_post_context(db, posts, include_previous_versions=include_previous_versions)
     return {
         "items": [{"kind": "post", "post": post_out(post, db)} for post in posts],
         "total": db.scalar(count_stmt) or 0,

@@ -68,6 +68,8 @@ def timeline_response(
     total: int,
     limit: int,
     offset: int,
+    *,
+    include_previous_versions: bool = False,
 ) -> dict[str, Any]:
     post_ids = [row.item_id for row in rows if row.kind == "post"]
     repost_ids = [row.item_id for row in rows if row.kind == "repost"]
@@ -87,7 +89,7 @@ def timeline_response(
         else []
     )
     reposts = list(db.scalars(select(Repost).where(Repost.id.in_(repost_ids))).all()) if repost_ids else []
-    prime_post_context(db, posts)
+    prime_post_context(db, posts, include_previous_versions=include_previous_versions)
     prime_repost_context(db, reposts)
     post_map = {post.id: post_out(post, db).model_dump(mode="json") for post in posts}
     repost_map = {repost.id: repost_out(repost, db) for repost in reposts}

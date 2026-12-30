@@ -832,6 +832,23 @@ main {
   font-size: 13px;
 }
 
+.previous-post-version {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-left: 3px solid #b8c7d6;
+  background: #f5f8fb;
+}
+
+.previous-post-version dl {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+}
+
+.previous-post-version dd {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
 .post p {
   margin: 8px 0 10px;
   white-space: pre-wrap;

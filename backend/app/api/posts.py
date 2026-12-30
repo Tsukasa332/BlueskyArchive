@@ -22,6 +22,7 @@ def list_posts(
     include_deleted: bool = False,
     order: TimelineOrder = "desc",
     db: Session = Depends(get_db),
+    include_previous_versions: bool = False,
 ):
     stmt = select(Post).options(
         selectinload(Post.author),
@@ -39,7 +40,7 @@ def list_posts(
         count_stmt = count_stmt.where(Post.record_created_at >= start, Post.record_created_at < end)
     ordering = timeline_ordering(Post.record_created_at, Post.indexed_at, order, Post.id)
     posts = list(db.scalars(stmt.order_by(*ordering).limit(limit).offset(offset)).all())
-    prime_post_context(db, posts)
+    prime_post_context(db, posts, include_previous_versions=include_previous_versions)
     return {"items": [post_out(post, db) for post in posts], "total": db.scalar(count_stmt) or 0}
 
 
@@ -80,6 +81,7 @@ def timeline(
     include_deleted: bool = False,
     order: TimelineOrder = "desc",
     db: Session = Depends(get_db),
+    include_previous_versions: bool = False,
 ):
     post_rows = select(
         literal("post").label("kind"),
@@ -111,7 +113,7 @@ def timeline(
         combined.c.item_id,
     )
     rows = db.execute(select(combined).order_by(*ordering).limit(limit).offset(offset)).all()
-    return timeline_response(db, rows, total, limit, offset)
+    return timeline_response(db, rows, total, limit, offset, include_previous_versions=include_previous_versions)
 
 
 @router.get("/timeline/search")
@@ -122,6 +124,7 @@ def search_timeline_by_tag(
     include_deleted: bool = False,
     order: TimelineOrder = "desc",
     db: Session = Depends(get_db),
+    include_previous_versions: bool = False,
 ):
     normalized = tag.strip().removeprefix("#").strip()
     if not normalized:
@@ -162,7 +165,7 @@ def search_timeline_by_tag(
         combined.c.item_id,
     )
     rows = db.execute(select(combined).order_by(*ordering).limit(limit).offset(offset)).all()
-    return timeline_response(db, rows, total, limit, offset)
+    return timeline_response(db, rows, total, limit, offset, include_previous_versions=include_previous_versions)
 
 
 @router.get("/posts/{post_id}", response_model=PostDetailOut)
@@ -239,6 +242,7 @@ def search(
     include_deleted: bool = False,
     order: TimelineOrder = "desc",
     db: Session = Depends(get_db),
+    include_previous_versions: bool = False,
 ):
     ts_query = func.plainto_tsquery("simple", q)
     fts_match = Post.search_vector.op("@@")(ts_query)
@@ -275,7 +279,7 @@ def search(
             .offset(offset)
         ).all()
     )
-    prime_post_context(db, posts)
+    prime_post_context(db, posts, include_previous_versions=include_previous_versions)
     return {"items": [post_out(post, db) for post in posts], "total": total}
 
 

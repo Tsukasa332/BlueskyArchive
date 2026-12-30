@@ -14,8 +14,8 @@ from archive.bluesky_embed import (
     hashtag_rows,
     label_values,
 )
-from archive.db.models import Actor, ExternalLink, MediaAsset, Post, PostMedia, Repost, SyncState
-from app.schemas.posts import ActorOut, CaptionOut, EmbeddedRecordOut, ExternalLinkOut, HashtagFacetOut, MediaOut, PostOut
+from archive.db.models import Actor, ExternalLink, MediaAsset, Post, PostMedia, PostVersion, Repost, SyncState
+from app.schemas.posts import ActorOut, CaptionOut, EmbeddedRecordOut, ExternalLinkOut, HashtagFacetOut, MediaOut, PostOut, PreviousPostVersionOut
 
 
 def media_for(post: Post) -> list[MediaOut]:
@@ -122,6 +122,7 @@ def post_out(post: Post, db: Session) -> PostOut:
     return PostOut.model_validate(post).model_copy(
         update={
             "media": media_for(post),
+            "previous_versions": db.info.get("previous_versions", {}).get(post.id, []),
             "external_links": external_links_for(post),
             "reply_root_author": actor_for_uri(db, post.reply_root_uri),
             "reply_parent_author": actor_for_uri(db, post.reply_parent_uri),
@@ -136,7 +137,28 @@ def post_out(post: Post, db: Session) -> PostOut:
     )
 
 
-def prime_post_context(db: Session, posts: list[Post]) -> None:
+def prime_post_context(db: Session, posts: list[Post], *, include_previous_versions: bool = False) -> None:
+    db.info.pop("previous_versions", None)
+    if include_previous_versions and posts:
+        versions = db.scalars(
+            select(PostVersion)
+            .join(Post, PostVersion.post_id == Post.id)
+            .where(
+                PostVersion.post_id.in_([post.id for post in posts]),
+                PostVersion.cid.is_distinct_from(Post.cid),
+            )
+            .order_by(PostVersion.id.desc())
+        )
+        by_post: dict[int, list[PreviousPostVersionOut]] = {}
+        for version in versions:
+            record = version.raw_record_json or {}
+            image_alts = [str(item.get("alt") or "") for item in direct_image_items(record.get("embed"))]
+            by_post.setdefault(version.post_id, []).append(
+                PreviousPostVersionOut(
+                    id=version.id, text=version.text, hashtags=hashtag_facets(record), image_alts=image_alts,
+                )
+            )
+        db.info["previous_versions"] = by_post
     dids = {post.author_did for post in posts}
     for post in posts:
         dids.update(

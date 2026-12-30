@@ -56,6 +56,9 @@ class BlueskyClient:
         params = [("uris", uri) for uri in uris]
         return self._request("GET", "/xrpc/app.bsky.feed.getPosts", params=params)
 
+    def get_post_versions(self, uri: str) -> dict[str, Any]:
+        return self._request("GET", "/xrpc/app.bsky.feed.getPostVersions", params={"uri": uri})
+
     def get_profile(self, actor: str) -> dict[str, Any]:
         return self._request("GET", "/xrpc/app.bsky.actor.getProfile", params={"actor": actor})
 

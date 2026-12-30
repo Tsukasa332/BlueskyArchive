@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from archive.db.base import Base
-from archive.db.models import Actor, Hashtag, Post, Repost, RepostHashtag
+from archive.db.models import Actor, Hashtag, Post, PostVersion, Repost, RepostHashtag
 from app.api.analytics import analytics
 from app.api.navigation import reply_timeline, sidebar_navigation
 from app.api.posts import search_timeline_by_tag, timeline
@@ -276,3 +276,43 @@ def test_analytics_partitions_posts_and_uses_local_activity_time(postgres_sessio
         "total": 4,
     }
     assert sum(cell["count"] for cell in result["heatmap"]) == 4
+
+
+def test_timeline_only_includes_previous_versions_when_requested(postgres_session):
+    owner = Actor(did="did:plc:owner", raw_json={})
+    postgres_session.add(owner)
+    postgres_session.flush()
+    post = Post(
+        uri=f"at://{owner.did}/app.bsky.feed.post/edited",
+        author_did=owner.did,
+        cid="after",
+        text="after",
+        raw_record_json={},
+        raw_view_json={},
+        record_created_at=datetime.now(timezone.utc),
+        deleted=False,
+    )
+    postgres_session.add(post)
+    postgres_session.flush()
+    media = {"$type": "app.bsky.embed.images", "images": [{"alt": "Old description"}]}
+    postgres_session.add_all([
+        PostVersion(post_id=post.id, cid="before", text="before", raw_record_json={"embed": media}),
+        PostVersion(post_id=post.id, cid="after", text="after", raw_record_json={}),
+    ])
+    postgres_session.flush()
+
+    args = dict(year=None, month=None, day=None, limit=50, offset=0, db=postgres_session)
+    for enabled in (True, False):
+        result = timeline(**args, include_previous_versions=enabled)
+        assert result["total"] == 1
+        current = result["items"][0]["post"]
+        assert current["text"] == "after"
+        assert [(v["text"], v["image_alts"]) for v in current["previous_versions"]] == (
+            [("before", ["Old description"])] if enabled else []
+        )
+
+    post.deleted = True
+    postgres_session.flush()
+    assert timeline(**args, include_previous_versions=True)["items"] == []
+    included = timeline(**args, include_deleted=True, include_previous_versions=True)
+    assert included["items"][0]["post"]["previous_versions"][0]["text"] == "before"

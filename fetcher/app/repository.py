@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import delete, or_, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from archive.bluesky_embed import embedded_record_ref, hashtag_rows, quote_uri
@@ -97,13 +98,11 @@ class ArchiveRepository:
             self.session.add(post)
             self.session.flush()
         elif post.cid and cid and post.cid != cid:
-            exists = self.session.scalar(select(PostVersion).where(PostVersion.post_id == post.id, PostVersion.cid == post.cid))
-            if exists is None:
-                self.session.add(PostVersion(post_id=post.id, cid=post.cid, text=post.text, raw_record_json=post.raw_record_json))
+            self.save_post_version(post.id, post.cid, post.raw_record_json, text=post.text)
         post.cid = cid
         post.author_did = actor.did
         post.rkey = rkey_from_uri(uri)
-        post.text = record.get("text") or view.get("record", {}).get("text") or ""
+        post.text = record.get("text") if isinstance(record.get("text"), str) else (view.get("record") or {}).get("text") or ""
         post.langs = record.get("langs")
         post.reply_root_uri = (record.get("reply") or {}).get("root", {}).get("uri")
         post.reply_parent_uri = (record.get("reply") or {}).get("parent", {}).get("uri")
@@ -120,6 +119,13 @@ class ArchiveRepository:
         self.session.flush()
         self.session.execute(text("UPDATE posts SET text = text WHERE id = :id"), {"id": post.id})
         return post, inserted
+
+    def save_post_version(self, post_id: int, cid: str, record: dict[str, Any], *, text: str | None = None) -> None:
+        self.session.execute(
+            insert(PostVersion)
+            .values(post_id=post_id, cid=cid, text=record.get("text", "") if text is None else text, raw_record_json=record)
+            .on_conflict_do_nothing(index_elements=[PostVersion.post_id, PostVersion.cid])
+        )
 
     def upsert_repost(self, record_item: dict[str, Any], subject_view: dict[str, Any] | None = None, subject_view_status: str | None = None) -> tuple[Repost, bool]:
         record = record_item.get("value", {})

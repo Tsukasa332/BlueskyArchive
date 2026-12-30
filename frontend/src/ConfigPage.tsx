@@ -80,6 +80,18 @@ export function ConfigPage({ settings, onChange }: ConfigPageProps) {
 
         <label className="config-option">
           <span>
+            <strong>{ja ? '編集前のポストを表示' : 'Show previous versions'}</strong>
+            <small>{ja ? '保存済みの編集前の内容を、編集後のポストの下に表示します。' : 'Show saved previous versions below the current post.'}</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.showPreviousVersions}
+            onChange={(event) => update('showPreviousVersions', event.target.checked)}
+          />
+        </label>
+
+        <label className="config-option">
+          <span>
             <strong>{ja ? 'Recentを表示' : 'Show Recent'}</strong>
             <small>{ja ? '右ペインに最近の日付一覧を表示します。' : 'Show recent archive dates in the sidebar.'}</small>
           </span>

@@ -15,6 +15,7 @@ import {
 type TimelineCardProps = {
   item: TimelineItem;
   showRecordIds: boolean;
+  showPreviousVersions: boolean;
   linkActorNames: boolean;
   blurSensitiveMedia: boolean;
   language: Language;
@@ -287,7 +288,7 @@ function SensitiveMedia({
   );
 }
 
-export function TimelineCard({ item, showRecordIds, linkActorNames, blurSensitiveMedia, language, nowMs, onHashtag }: TimelineCardProps) {
+export function TimelineCard({ item, showPreviousVersions, showRecordIds, linkActorNames, blurSensitiveMedia, language, nowMs, onHashtag }: TimelineCardProps) {
   const [sensitiveRevealed, setSensitiveRevealed] = useState(false);
   if (item.kind === 'repost') {
     const repost = item.repost;
@@ -406,6 +407,23 @@ export function TimelineCard({ item, showRecordIds, linkActorNames, blurSensitiv
           ? <a href={postUrl} target="_blank" rel="noreferrer">{formatDateTime(post.record_created_at, language)}</a>
           : <time>{formatDateTime(post.record_created_at, language)}</time>}
       </div>
+      {showPreviousVersions && post.previous_versions?.map((version) => (
+        <section className="previous-post-version" key={version.id}>
+          <strong>{language === 'ja' ? '（編集前）' : '(Before edit)'}</strong>
+          <p>{renderText(version.text, version.hashtags, onHashtag)}</p>
+          <StandaloneHashtags hashtags={version.hashtags} onHashtag={onHashtag} />
+          {version.image_alts.length > 0 && (
+            <dl>
+              {version.image_alts.map((value, index) => (
+                <div key={index}>
+                  <dt>{language === 'ja' ? '画像ALT' : 'Image alt text'} {index + 1}</dt>
+                  <dd>{value || (language === 'ja' ? 'なし' : 'None')}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
+      ))}
     </article>
   );
 }

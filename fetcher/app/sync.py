@@ -13,6 +13,14 @@ from app.repository import ArchiveRepository, parse_dt, subject_view_complete
 logger = logging.getLogger(__name__)
 POST_COLLECTION = "app.bsky.feed.post"
 REPOST_COLLECTION = "app.bsky.feed.repost"
+POST_EDIT_WINDOW = timedelta(minutes=5)
+TID_ALPHABET = "234567abcdefghijklmnopqrstuvwxyz"
+
+
+def post_edit_cutoff(scan_started_at: datetime) -> str:
+    cutoff = scan_started_at - POST_EDIT_WINDOW
+    value = int(cutoff.timestamp() * 1_000_000) << 10
+    return "".join(TID_ALPHABET[(value >> shift) & 31] for shift in range(60, -1, -5))
 
 
 class SyncService:
@@ -110,6 +118,9 @@ class SyncService:
         boundary_rkey = metadata.get("boundary_rkey")
         newest_rkey = metadata.get("run_newest_rkey") or boundary_rkey
         scan_started_at = parse_dt(metadata.get("scan_started_at")) or now
+        previous_scan = parse_dt(metadata.get("last_post_scan_started_at")) or state.last_success_at
+        overlap_rkey = post_edit_cutoff(previous_scan) if previous_scan else boundary_rkey
+        stop_rkey = min(boundary_rkey, overlap_rkey) if boundary_rkey else None
         fetched = inserted = updated = 0
         deleted = 0
         newest_created_at: datetime | None = state.last_seen_indexed_at
@@ -118,38 +129,50 @@ class SyncService:
             records, cursor = record_page(page, self.client.did, POST_COLLECTION, seen)
             stop_after_page = False
             candidates: list[dict[str, Any]] = []
+            if not full_scan and boundary_rkey and not metadata.get("post_boundary_checked"):
+                page_rkeys = [item["uri"].rsplit("/", 1)[-1] for item in records]
+                if any(rkey <= boundary_rkey for rkey in page_rkeys):
+                    metadata["post_boundary_checked"] = True
+                    if self._boundary_record_missing(records, boundary_rkey):
+                        boundary_uri = f"at://{self.client.did}/{POST_COLLECTION}/{boundary_rkey}"
+                        deleted += self.repo.mark_post_deleted(uri=boundary_uri)
             for item in records:
-                rkey = item.get("uri", "").rsplit("/", 1)[-1]
+                rkey = item["uri"].rsplit("/", 1)[-1]
                 if newest_rkey is None or rkey > newest_rkey:
                     newest_rkey = rkey
-                if not full_scan and boundary_rkey and rkey <= boundary_rkey:
+                if not full_scan and stop_rkey and rkey < stop_rkey:
+                    stop_after_page = True
+                    continue
+                if not full_scan and boundary_rkey and rkey == boundary_rkey and not previous_scan:
+                    # Keep the old boundary on the first incremental scan after an upgrade.
                     stop_after_page = True
                     continue
                 created_at = parse_dt((item.get("value") or {}).get("createdAt"))
                 if created_at and (newest_created_at is None or created_at > newest_created_at):
                     newest_created_at = created_at
                 candidates.append(item)
-            pending_records = self.repo.posts_needing_refresh(candidates, datetime.now(timezone.utc)) if full_scan else candidates
+            pending_records = self.repo.posts_needing_refresh(candidates, datetime.now(timezone.utc))
             views = self._load_post_views([item["uri"] for item in pending_records])
             for item in pending_records:
-                post, was_inserted = self.repo.upsert_post(item, views.get(item["uri"]))
-                self._save_related_actors(item.get("value") or {}, views.get(item["uri"]) or {})
-                self._save_media_for_post(post, item.get("value") or {}, views.get(item["uri"]) or {})
+                view = views.get(item["uri"]) or {}
+                if view.get("cid") and view["cid"] != item["cid"]:
+                    view = {}
+                post, was_inserted = self.repo.upsert_post(item, view)
+                if was_inserted and view.get("editedAt") and view.get("cid") == item["cid"]:
+                    self._save_upstream_post_history(post)
+                self._save_related_actors(item["value"], view)
+                self._save_media_for_post(post, item["value"], view)
                 fetched += 1
                 inserted += int(was_inserted)
                 updated += int(not was_inserted)
             if stop_after_page or not cursor:
                 if stop_after_page:
                     self._log_boundary_stop("posts", records, boundary_rkey, newest_rkey, full_scan)
-                    if not full_scan and self.client.did and self._boundary_record_missing(records, boundary_rkey):
-                        boundary_uri = f"at://{self.client.did}/{POST_COLLECTION}/{boundary_rkey}"
-                        boundary_deleted = self.repo.mark_post_deleted(uri=boundary_uri)
-                        deleted += boundary_deleted
-                        if boundary_deleted:
-                            logger.info("missing post boundary marked deleted uri=%s", boundary_uri)
                 if full_scan and self.client.did and not cursor:
                     deleted = self.repo.mark_posts_not_seen_since(author_did=self.client.did, scan_started_at=scan_started_at)
                     logger.info("post reconciliation completed deleted=%s", deleted)
+                metadata["last_post_scan_started_at"] = scan_started_at.isoformat()
+                metadata.pop("post_boundary_checked", None)
                 self._finish_scan("posts", metadata, newest_rkey, newest_created_at, full_scan, now)
                 self.session.commit()
                 break
@@ -322,6 +345,25 @@ class SyncService:
         state = self.repo.get_state(source)
         state.metadata_json = finished
         self.repo.mark_state_success(source, None, newest_created_at)
+
+    def _save_upstream_post_history(self, post) -> None:
+        try:
+            data = self.client.get_post_versions(post.uri)
+        except Exception:
+            logger.warning("failed to load edit history for uri=%s", post.uri, exc_info=True)
+            return
+        versions = data.get("versions") if isinstance(data, dict) and data.get("uri") == post.uri else None
+        if not isinstance(versions, list) or not versions:
+            return
+        current = versions[0]
+        if not isinstance(current, dict) or current.get("cid") != post.cid:
+            return
+        for version in reversed(versions[1:]):
+            if not isinstance(version, dict) or version.get("uri") != post.uri:
+                continue
+            cid, record = version.get("cid"), version.get("record")
+            if isinstance(cid, str) and cid and cid != post.cid and isinstance(record, dict) and isinstance(record.get("text"), str):
+                self.repo.save_post_version(post.id, cid, record)
 
     def _load_post_views(self, uris: list[str]) -> dict[str, dict[str, Any]]:
         views: dict[str, dict[str, Any]] = {}

@@ -7,6 +7,7 @@ export type AppSettings = {
   showRecordIds: boolean;
   linkActorNames: boolean;
   showDeleted: boolean;
+  showPreviousVersions: boolean;
   showRecent: boolean;
   showArchives: boolean;
   showFriends: boolean;
@@ -23,6 +24,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showRecordIds: false,
   linkActorNames: false,
   showDeleted: false,
+  showPreviousVersions: false,
   showRecent: true,
   showArchives: true,
   showFriends: true,
@@ -46,6 +48,7 @@ export function loadSettings(): AppSettings {
       showRecordIds: booleanSetting(value.showRecordIds, DEFAULT_SETTINGS.showRecordIds),
       linkActorNames: booleanSetting(value.linkActorNames, DEFAULT_SETTINGS.linkActorNames),
       showDeleted: booleanSetting(value.showDeleted, DEFAULT_SETTINGS.showDeleted),
+      showPreviousVersions: booleanSetting(value.showPreviousVersions, DEFAULT_SETTINGS.showPreviousVersions),
       showRecent: booleanSetting(value.showRecent, DEFAULT_SETTINGS.showRecent),
       showArchives: booleanSetting(value.showArchives, DEFAULT_SETTINGS.showArchives),
       showFriends: booleanSetting(value.showFriends, DEFAULT_SETTINGS.showFriends),

@@ -24,6 +24,14 @@ export type Post = {
   hashtags: HashtagFacet[];
   labels: string[];
   embedded_records: EmbeddedRecord[];
+  previous_versions?: PreviousPostVersion[];
+};
+
+type PreviousPostVersion = {
+  id: number;
+  text: string;
+  hashtags: HashtagFacet[];
+  image_alts: string[];
 };
 
 export type Repost = {
@@ -119,6 +127,7 @@ export type PostQuery = {
   limit?: number;
   offset?: number;
   includeDeleted?: boolean;
+  includePreviousVersions?: boolean;
   order?: TimelineOrder;
 };
 
@@ -155,6 +164,7 @@ export async function getTimeline(params: Omit<PostQuery, 'q'>): Promise<Timelin
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
   if (params.includeDeleted) qs.set('include_deleted', 'true');
+  if (params.includePreviousVersions) qs.set('include_previous_versions', 'true');
   if (params.order) qs.set('order', params.order);
   const res = await fetch('/api/timeline?' + qs.toString());
   if (!res.ok) throw new Error('timeline request failed');
@@ -166,6 +176,7 @@ export async function getTagTimeline(tag: string, params: Omit<PostQuery, 'q'>):
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
   if (params.includeDeleted) qs.set('include_deleted', 'true');
+  if (params.includePreviousVersions) qs.set('include_previous_versions', 'true');
   if (params.order) qs.set('order', params.order);
   const res = await fetch('/api/timeline/search?' + qs.toString());
   if (!res.ok) throw new Error('tag timeline request failed');
@@ -177,6 +188,7 @@ export async function getReplyTimeline(replyTo: string, params: Omit<PostQuery, 
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
   if (params.includeDeleted) qs.set('include_deleted', 'true');
+  if (params.includePreviousVersions) qs.set('include_previous_versions', 'true');
   if (params.order) qs.set('order', params.order);
   const res = await fetch('/api/timeline/replies?' + qs.toString());
   if (!res.ok) throw new Error('reply timeline request failed');
@@ -206,6 +218,7 @@ export async function getPosts(params: PostQuery): Promise<{ items: Post[]; tota
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.offset) qs.set('offset', String(params.offset));
   if (params.includeDeleted) qs.set('include_deleted', 'true');
+  if (params.includePreviousVersions) qs.set('include_previous_versions', 'true');
   if (params.order) qs.set('order', params.order);
   const path = params.q ? '/api/search' : '/api/posts';
   if (params.q) qs.set('q', params.q);
