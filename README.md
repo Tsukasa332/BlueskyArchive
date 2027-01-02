@@ -2,7 +2,7 @@
 
 English | [日本語](README_JP.md)
 
-[![AI Slop · Vibecoded](https://narusenia.github.io/ai-slop-badge/badges/ai-slop-holo-clean.svg)](https://narusenia.github.io/ai-slop-badge/)
+[![100% AI Slop](https://narusenia.github.io/ai-slop-badge/badges/ai-slop-holo.svg)](https://narusenia.github.io/ai-slop-badge/)
 
 ## Statement from the maintainer
 
