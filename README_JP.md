@@ -2,6 +2,8 @@
 
 [English](README.md) | 日本語
 
+[![AI Slop · Vibecoded](https://narusenia.github.io/ai-slop-badge/badges/ai-slop-holo-clean.svg)](https://narusenia.github.io/ai-slop-badge/)
+
 ## Maintainerからの声明
 
 > この声明の内容だけはmaintainer本人が直接提示したものです。表記の整理と英訳はCodexが行っています。maintainerは設計と指示のみを行い、コーディング、テスト、ドキュメント作成はすべてCodexが行っています。Debian GNU/Linux 12 (bookworm) + Docker Engine 29.7.2で動作確認しています。また、Windows 11 + Docker Desktopでも、アプリケーションのビルド、起動、および基本的な画面・API応答について最小限の動作確認を行っています。機能追加の要望は受け付けません。必要な変更は各自でforkして行ってください。

@@ -2,6 +2,8 @@
 
 English | [日本語](README_JP.md)
 
+[![AI Slop · Vibecoded](https://narusenia.github.io/ai-slop-badge/badges/ai-slop-holo-clean.svg)](https://narusenia.github.io/ai-slop-badge/)
+
 ## Statement from the maintainer
 
 > This is the only statement in this repository whose substance was supplied directly by the maintainer; wording normalization and the English translation were done by Codex. The maintainer provides only the design and instructions. Codex performs all coding, testing, and documentation work. The application has been verified on Debian GNU/Linux 12 (bookworm) with Docker Engine 29.7.2. Minimal verification has also been performed on Windows 11 with Docker Desktop, covering the application build, startup, and basic web UI and API responses. Feature requests are not accepted. Fork the repository and make any additional changes in your own fork.
